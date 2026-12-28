@@ -470,10 +470,12 @@ class MainActivity : Activity() {
         }
 
         var burstLeft = 0
+        var scanning = false
 
         fun stop() {
             running = false
             burstLeft = 0
+            scanning = false
             handler.removeCallbacksAndMessages(null)
         }
 
@@ -493,6 +495,21 @@ class MainActivity : Activity() {
                 burstLeft--
                 step(1)
                 handler.postDelayed(this, 120)
+            }
+        }
+
+        val scanTick = object : Runnable {
+            override fun run() {
+                if (!scanning) return
+                if (c >= 255) {
+                    scanning = false
+                    toast("خلصت الأوامر الـ256 على العنوان ${"%02X".format(a)}")
+                    return
+                }
+                c++
+                show()
+                sendHere()
+                handler.postDelayed(this, 500)
             }
         }
 
@@ -540,6 +557,16 @@ class MainActivity : Activity() {
                 }
             }
         ))
+        box.addView(dpSpacer(6))
+        box.addView(styledButton("افحص كل الأوامر على نفس العنوان", textMain, 12.5f, bg(0xFF4C3A8A.toInt(), 0xFF3B2C6E.toInt(), 12)).apply {
+            setOnClickListener {
+                stop()
+                c = 0
+                show()
+                scanning = true
+                handler.post(scanTick)
+            }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)))
         box.addView(dpSpacer(8))
         box.addView(manual)
         if (prefs.getString(name, null) == null) show() else info.text = "الكود المحفوظ"

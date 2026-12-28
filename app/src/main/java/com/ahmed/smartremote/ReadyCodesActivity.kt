@@ -35,9 +35,14 @@ class ReadyCodesActivity : Activity() {
     private val textMain = 0xFFECEFF4.toInt()
     private val accent = 0xFF2563EB.toInt()
 
-    private class Dev(val brand: String, val model: String, val cat: String, val buttons: MutableMap<String, IntArray>)
+    private class Dev(val brand: String, val model: String, val cat: String, val buttons: MutableMap<String, IntArray>, val nec: IntArray?)
 
     private val all = ArrayList<Dev>()
+    private val powerOrder = ArrayList<Int>()
+    private var scanning = false
+    private var scanIdx = 0
+    private var scanFunc: Int? = null
+    private var scanDev: Dev? = null
     private val shown = ArrayList<Dev>()
     private var filter = "stb"
     private var index = 0
@@ -115,7 +120,9 @@ class ReadyCodesActivity : Activity() {
         aRow.addView(space(dp(5)))
         aRow.addView(small("السابق", btnBg, textMain) { prev() }, LinearLayout.LayoutParams(dp(64), dp(44)))
         aRow.addView(space(dp(5)))
-        aRow.addView(small("اشتغل", 0xFF30A46C.toInt(), Color.WHITE) { applyCurrent() }, LinearLayout.LayoutParams(dp(70), dp(44)))
+        aRow.addView(small("اشتغل", 0xFF30A46C.toInt(), Color.WHITE) { applyCurrent() }, LinearLayout.LayoutParams(dp(66), dp(44)))
+        aRow.addView(space(dp(5)))
+        aRow.addView(small("افحص الأوامر", 0xFF4C3A8A.toInt(), Color.WHITE) { scanCommands() }, LinearLayout.LayoutParams(dp(96), dp(44)))
         head.addView(aRow)
         head.addView(dpSpacer(6))
         head.addView(small("مسح كل الأكواد", 0xFF3A1E22.toInt(), 0xFFFF8A8A.toInt()) { clearAll() },
@@ -171,7 +178,10 @@ class ReadyCodesActivity : Activity() {
     private fun load() {
         try {
             val text = assets.open("ir_codes.json").bufferedReader().use { it.readText() }
-            val arr = JSONObject(text).getJSONArray("devices")
+            val root = JSONObject(text)
+            val po = root.optJSONArray("power_order")
+            if (po != null) for (i in 0 until po.length()) powerOrder.add(po.getInt(i))
+            val arr = root.getJSONArray("devices")
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
                 val btns = mutableMapOf<String, IntArray>()
@@ -181,7 +191,9 @@ class ReadyCodesActivity : Activity() {
                     val ints = IntArray(ja.length()) { ja.getInt(it) }
                     btns[k] = ints
                 }
-                all.add(Dev(o.getString("brand"), o.getString("model"), o.getString("cat"), btns))
+                val na = o.optJSONArray("nec")
+                val nec = if (na != null && na.length() == 2) intArrayOf(na.getInt(0), na.getInt(1)) else null
+                all.add(Dev(o.getString("brand"), o.getString("model"), o.getString("cat"), btns, nec))
             }
         } catch (e: Exception) {
             toast("مشكلة في قراءة الأكواد: ${e.message}")
@@ -214,7 +226,48 @@ class ReadyCodesActivity : Activity() {
 
     private fun stopAll() {
         running = false
+        scanning = false
         handler.removeCallbacksAndMessages(null)
+    }
+
+    private fun scanCommands() {
+        val d = shown.getOrNull(index) ?: shown.getOrNull(index - 1)
+        if (d == null) { toast("اختار جهاز الأول"); return }
+        if (d.nec == null) { toast("الجهاز ده مش NEC — الفحص مش هينفع"); return }
+        stopAll()
+        scanDev = d
+        scanIdx = 0
+        scanning = true
+        handler.post(scanTick)
+    }
+
+    private val scanTick = object : Runnable {
+        override fun run() {
+            if (!scanning) return
+            val d = scanDev ?: return
+            val order = if (powerOrder.isEmpty()) (0..255).toList() else powerOrder
+            if (scanIdx >= order.size) {
+                scanning = false
+                status.text = "خلصت الـ256 أمر على العنوان ${"%02X".format(d.nec!![0])}"
+                return
+            }
+            val f = order[scanIdx]
+            scanFunc = f
+            val arr = intArrayOf(38000) + necPattern(d.nec!![0], d.nec!![1], f).toList().toIntArray()
+            send(arr)
+            status.text = "بيجرّب function 0x${"%02X".format(f)} (${scanIdx + 1}/${order.size}) — ${d.brand} ${d.model}\nلما تلاقي الباور دوس «اشتغل»"
+            scanIdx++
+            handler.postDelayed(this, 500)
+        }
+    }
+
+    private fun necPattern(dev: Int, sub: Int, fn: Int): IntArray {
+        val b = intArrayOf(dev and 0xFF, sub and 0xFF, fn and 0xFF, (fn xor 0xFF) and 0xFF)
+        val out = ArrayList<Int>()
+        out.add(9000); out.add(4500)
+        for (byte in b) for (i in 0 until 8) { out.add(560); out.add(if ((byte shr i) and 1 == 1) 1690 else 560) }
+        out.add(560)
+        return out.toIntArray()
     }
 
     private val tick = object : Runnable {
@@ -242,10 +295,12 @@ class ReadyCodesActivity : Activity() {
 
     private fun applyCurrent() {
         val d = shown.getOrNull(index) ?: shown.getOrNull(index - 1) ?: return
-        applyDevice(d)
+        val f = if (scanning) scanFunc else null
+        applyDevice(d, f)
+        stopAll()
     }
 
-    private fun applyDevice(d: Dev) {
+    private fun applyDevice(d: Dev, powerOverride: Int? = null) {
         val map = mapOf(
             "power" to "POWER", "mute" to "MUTE",
             "0" to "0", "1" to "1", "2" to "2", "3" to "3", "4" to "4",
@@ -263,7 +318,14 @@ class ReadyCodesActivity : Activity() {
             ed.putString(label, encode(arr))
             applied++
         }
-        d.buttons["power"]?.let { ed.putString("last", encode(it)) }
+        if (powerOverride != null && d.nec != null) {
+            val arr = intArrayOf(38000) + necPattern(d.nec[0], d.nec[1], powerOverride).toList().toIntArray()
+            ed.putString("POWER", encode(arr))
+            ed.putString("last", encode(arr))
+            applied++
+        } else {
+            d.buttons["power"]?.let { ed.putString("last", encode(it)) }
+        }
         ed.apply()
         status.text = "اتطبّق ${d.brand} ${d.model} — $applied زرار"
         toast("اتحفظ: ${d.brand} ${d.model}")
