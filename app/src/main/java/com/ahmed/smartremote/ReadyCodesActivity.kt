@@ -148,10 +148,17 @@ class ReadyCodesActivity : Activity() {
                     setColor(0xFF15181E.toInt())
                     setStroke(dp(1), strokeCol)
                 }
-                val lp = android.widget.AbsListView.LayoutParams(android.widget.AbsListView.LayoutParams.MATCH_PARENT, android.widget.AbsListView.LayoutParams.WRAP_CONTENT)
-                lp.setMargins(dp(2), dp(3), dp(2), dp(3))
-                tv.layoutParams = lp
-                return tv
+                val holder = android.widget.FrameLayout(context)
+                holder.setPadding(dp(2), dp(3), dp(2), dp(3))
+                holder.addView(tv, android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+                ))
+                holder.layoutParams = android.widget.AbsListView.LayoutParams(
+                    android.widget.AbsListView.LayoutParams.MATCH_PARENT,
+                    android.widget.AbsListView.LayoutParams.WRAP_CONTENT
+                )
+                return holder
             }
         }
         list.adapter = adapter
