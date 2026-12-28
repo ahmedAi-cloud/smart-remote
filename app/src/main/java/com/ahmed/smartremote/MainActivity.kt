@@ -75,6 +75,16 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(16))
         })
 
+        // ---- ready codes ----
+        body.addView(pillButton("أكواد جاهزة", 13.5f).apply {
+            setOnClickListener {
+                startActivity(android.content.Intent(this@MainActivity, ReadyCodesActivity::class.java))
+            }
+            setOnLongClickListener { false }
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)).apply {
+            setMargins(0, 0, 0, dp(14))
+        })
+
         // ---- power / mute ----
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
