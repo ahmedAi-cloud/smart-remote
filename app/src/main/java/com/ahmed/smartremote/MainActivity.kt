@@ -367,23 +367,35 @@ class MainActivity : Activity() {
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
     private fun press(name: String) {
-        val code = prefs.getString(name, null)?.toLongOrNull(16)
-        if (code != null) {
-            rememberLast(code)
-            send(code)
+        val stored = prefs.getString(name, null)
+        if (stored != null && stored.isNotBlank()) {
+            prefs.edit().putString("last", stored).apply()
+            sendValue(stored)
             return
         }
-        val last = prefs.getString("last", null)?.toLongOrNull(16)
-        if (last != null) {
+        val last = prefs.getString("last", null)
+        if (last != null && last.isNotBlank()) {
             toast("مفيش كود محفوظ — بعت آخر كود")
-            send(last)
+            sendValue(last)
         } else {
             toast("مفيش كود محفوظ — دوس مطوّل على الزرار عشان تعلّمه")
         }
     }
 
-    private fun rememberLast(code: Long) {
-        prefs.edit().putString("last", "%08X".format(code)).apply()
+    // القيمة إما HEX لكود NEC، أو "تردد:نبضات,نبضات,..." لأي بروتوكول جاهز
+    private fun sendValue(value: String) {
+        val v = value.trim()
+        if (v.contains(':')) {
+            val parts = v.split(':', limit = 2)
+            val freq = parts[0].trim().toIntOrNull() ?: 38000
+            val pat = parts[1].split(',').mapNotNull { it.trim().toIntOrNull() }.toIntArray()
+            if (pat.size >= 4) {
+                if (!ir.hasIrEmitter()) { toast("مفيش IR في الموبايل"); return }
+                try { ir.transmit(freq, pat) } catch (e: Exception) { toast("الارسال فشل: ${e.message}") }
+                return
+            }
+        }
+        v.toLongOrNull(16)?.let { send(it) }
     }
 
     // NEC: 38kHz, LSB first

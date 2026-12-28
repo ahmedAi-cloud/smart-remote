@@ -1,7 +1,6 @@
 package com.ahmed.smartremote
 
 import android.app.Activity
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -12,9 +11,11 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONObject
@@ -32,140 +33,179 @@ class ReadyCodesActivity : Activity() {
     private val btnPressed = 0xFF2C3240.toInt()
     private val strokeCol = 0xFF2A2F3A.toInt()
     private val textMain = 0xFFECEFF4.toInt()
-    private val textMuted = 0xFF9AA4B2.toInt()
     private val accent = 0xFF2563EB.toInt()
 
-    private class Dev(var brand: String, var model: String, var addr: Int, var sub: Int, var buttons: MutableMap<String, Int>)
+    private class Dev(val brand: String, val model: String, val cat: String, val buttons: MutableMap<String, IntArray>)
 
-    private val devices = ArrayList<Dev>()
+    private val all = ArrayList<Dev>()
+    private val shown = ArrayList<Dev>()
+    private var filter = "stb"
     private var index = 0
     private var running = false
+
     private lateinit var status: TextView
-    private lateinit var body: LinearLayout
+    private lateinit var adapter: ArrayAdapter<String>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ir = getSystemService(CONSUMER_IR_SERVICE) as ConsumerIrManager
-        loadDevices()
+        load()
 
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgOuter)
-            setPadding(dp(14), dp(18), dp(14), dp(24))
+            setPadding(dp(12), dp(14), dp(12), dp(12))
         }
-        body = LinearLayout(this).apply {
+        val head = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(bodyTop, bodyBottom)).apply {
-                cornerRadius = dp(26).toFloat()
+                cornerRadius = dp(22).toFloat()
                 setStroke(dp(1), strokeCol)
             }
-            setPadding(dp(16), dp(16), dp(16), dp(18))
+            setPadding(dp(14), dp(14), dp(14), dp(12))
         }
 
-        body.addView(TextView(this).apply {
+        head.addView(TextView(this).apply {
             text = "أكواد جاهزة"
             setTextColor(textMain)
-            textSize = 19f
+            textSize = 18f
             gravity = Gravity.CENTER
         })
-        body.addView(TextView(this).apply {
-            text = "قاعدة irdb — ${devices.size} جهاز ريسيفر NEC"
+        head.addView(TextView(this).apply {
+            text = "irdb + Flipper-IRDB — ${all.size} جهاز"
             setTextColor(0xFF6B7280.toInt())
-            textSize = 11.5f
+            textSize = 11f
             gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(12))
+            setPadding(0, dp(3), 0, dp(10))
         })
 
         status = TextView(this).apply {
-            text = "اختار جهاز ودوس POWER، أو جرّب الكل."
+            text = "دوس على جهاز يبعت POWER، وضغطة مطوّلة تطبّقه."
             setTextColor(0xFF93C5FD.toInt())
-            textSize = 13.5f
+            textSize = 12.5f
             gravity = Gravity.CENTER
-            setPadding(0, dp(6), 0, dp(10))
+            setPadding(0, dp(2), 0, dp(8))
         }
-        body.addView(status)
+        head.addView(status)
 
-        val ctrl1 = LinearLayout(this).apply {
+        // filters
+        val fRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
-        ctrl1.addView(small("جرّب الكل", accent, Color.WHITE) { startAll() }, weight())
-        ctrl1.addView(space(dp(6)))
-        ctrl1.addView(small("وقّف", 0xFFE5484D.toInt(), Color.WHITE) { stopAll() }, weight())
-        ctrl1.addView(space(dp(6)))
-        ctrl1.addView(small("السابق", btnBg, textMain) { prev() }, weight())
-        body.addView(ctrl1)
-        body.addView(dpSpacer(8))
+        fRow.addView(small("ريسيفر/ست بوكس", btnBg, textMain) { setFilter("stb") }, LinearLayout.LayoutParams(0, dp(40), 1f))
+        fRow.addView(space(dp(5)))
+        fRow.addView(small("AV", btnBg, textMain) { setFilter("av") }, LinearLayout.LayoutParams(dp(52), dp(40)))
+        fRow.addView(space(dp(5)))
+        fRow.addView(small("TV", btnBg, textMain) { setFilter("tv") }, LinearLayout.LayoutParams(dp(52), dp(40)))
+        fRow.addView(space(dp(5)))
+        fRow.addView(small("الكل", btnBg, textMain) { setFilter("all") }, LinearLayout.LayoutParams(dp(58), dp(40)))
+        head.addView(fRow)
+        head.addView(dpSpacer(6))
 
-        val ctrl2 = LinearLayout(this).apply {
+        // actions
+        val aRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
-        ctrl2.addView(small("اشتغل (طبّق الجهاز)", 0xFF30A46C.toInt(), Color.WHITE) { applyCurrent() }, weight())
-        ctrl2.addView(space(dp(6)))
-        ctrl2.addView(small("مسح كل الأكواد", 0xFF3A1E22.toInt(), 0xFFFF8A8A.toInt()) { clearAll() }, weight())
-        body.addView(ctrl2)
-        body.addView(dpSpacer(12))
+        aRow.addView(small("جرّب الكل", accent, Color.WHITE) { startAll() }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        aRow.addView(space(dp(5)))
+        aRow.addView(small("وقّف", 0xFFE5484D.toInt(), Color.WHITE) { stopAll() }, LinearLayout.LayoutParams(dp(64), dp(44)))
+        aRow.addView(space(dp(5)))
+        aRow.addView(small("السابق", btnBg, textMain) { prev() }, LinearLayout.LayoutParams(dp(64), dp(44)))
+        aRow.addView(space(dp(5)))
+        aRow.addView(small("اشتغل", 0xFF30A46C.toInt(), Color.WHITE) { applyCurrent() }, LinearLayout.LayoutParams(dp(70), dp(44)))
+        head.addView(aRow)
+        head.addView(dpSpacer(6))
+        head.addView(small("مسح كل الأكواد", 0xFF3A1E22.toInt(), 0xFFFF8A8A.toInt()) { clearAll() },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)))
 
-        devices.forEachIndexed { i, d ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutDirection = View.LAYOUT_DIRECTION_LTR
-                setPadding(0, dp(3), 0, dp(3))
-            }
-            val name = TextView(this).apply {
-                text = "${i + 1}. ${d.brand} — ${d.model}"
-                setTextColor(textMain)
-                textSize = 13.5f
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), 0, dp(8), 0)
-            }
-            row.addView(name, LinearLayout.LayoutParams(0, dp(44), 1f))
-            row.addView(small("POWER", btnBg, textMain) {
-                index = i
-                sendPower(d)
-                status.text = "بعت POWER لـ ${d.brand} ${d.model}"
-            }, LinearLayout.LayoutParams(dp(78), dp(44)))
-            row.addView(space(dp(6)))
-            row.addView(small("اشتغل", 0xFF17322A.toInt(), 0xFF6EE7B7.toInt()) {
-                index = i
-                applyDevice(d)
-            }, LinearLayout.LayoutParams(dp(66), dp(44)))
-            body.addView(row)
-        }
+        outer.addView(head)
 
-        outer.addView(body)
-        setContentView(ScrollView(this).apply {
+        val list = ListView(this).apply {
+            divider = null
+            dividerHeight = 0
             setBackgroundColor(bgOuter)
-            isFillViewport = true
-            addView(outer)
-        })
+            setPadding(0, dp(6), 0, 0)
+        }
+        adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, ArrayList<String>()) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val tv = TextView(context)
+                tv.text = getItem(position)
+                tv.setTextColor(textMain)
+                tv.textSize = 13f
+                tv.setPadding(dp(14), dp(11), dp(14), dp(11))
+                tv.background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(0xFF15181E.toInt())
+                    setStroke(dp(1), strokeCol)
+                }
+                val lp = android.widget.AbsListView.LayoutParams(android.widget.AbsListView.LayoutParams.MATCH_PARENT, android.widget.AbsListView.LayoutParams.WRAP_CONTENT)
+                lp.setMargins(dp(2), dp(3), dp(2), dp(3))
+                tv.layoutParams = lp
+                return tv
+            }
+        }
+        list.adapter = adapter
+        list.setOnItemClickListener { _, _, pos, _ ->
+            val d = shown.getOrNull(pos) ?: return@setOnItemClickListener
+            index = pos
+            sendPower(d)
+            status.text = "${pos + 1}/${shown.size} — ${d.brand} ${d.model}"
+        }
+        list.setOnItemLongClickListener { _, _, pos, _ ->
+            val d = shown.getOrNull(pos) ?: return@setOnItemLongClickListener true
+            index = pos
+            applyDevice(d)
+            true
+        }
+        outer.addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        setContentView(outer)
+        setFilter("stb")
     }
 
     // ---------- data ----------
 
-    private fun loadDevices() {
+    private fun load() {
         try {
-            val text = assets.open("irdb_nec.json").bufferedReader().use { it.readText() }
-            val root = JSONObject(text)
-            val arr = root.getJSONArray("devices")
+            val text = assets.open("ir_codes.json").bufferedReader().use { it.readText() }
+            val arr = JSONObject(text).getJSONArray("devices")
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                val btns = mutableMapOf<String, Int>()
+                val btns = mutableMapOf<String, IntArray>()
                 val bo = o.getJSONObject("buttons")
-                bo.keys().forEach { k -> btns[k] = bo.getInt(k) }
-                devices.add(Dev(o.getString("brand"), o.getString("model"), o.getInt("addr"), o.getInt("sub"), btns))
+                bo.keys().forEach { k ->
+                    val ja = bo.getJSONArray(k)
+                    val ints = IntArray(ja.length()) { ja.getInt(it) }
+                    btns[k] = ints
+                }
+                all.add(Dev(o.getString("brand"), o.getString("model"), o.getString("cat"), btns))
             }
         } catch (e: Exception) {
             toast("مشكلة في قراءة الأكواد: ${e.message}")
         }
     }
 
+    private fun setFilter(f: String) {
+        stopAll()
+        filter = f
+        shown.clear()
+        all.forEach { if (f == "all" || it.cat == f) shown.add(it) }
+        adapter.clear()
+        shown.forEachIndexed { i, d ->
+            adapter.add("${i + 1}. ${d.brand} — ${d.model}  ·  ${d.buttons.size} زرار")
+        }
+        adapter.notifyDataSetChanged()
+        index = 0
+        status.text = "${shown.size} جهاز — دوس على جهاز يبعت POWER، وضغطة مطوّلة تطبّقه."
+    }
+
     // ---------- actions ----------
 
     private fun startAll() {
-        if (devices.isEmpty()) return
+        if (shown.isEmpty()) return
         stopAll()
         index = 0
         running = true
@@ -179,29 +219,29 @@ class ReadyCodesActivity : Activity() {
 
     private val tick = object : Runnable {
         override fun run() {
-            if (!running || index >= devices.size) {
+            if (!running || index >= shown.size) {
                 running = false
-                if (index >= devices.size) status.text = "خلصت الليستة — مفيش جهاز استجاب؟ جرّب تاني أو استخدم البحث اليدوي."
+                if (index >= shown.size) status.text = "خلصت الليستة (${shown.size} جهاز) — مفيش جهاز استجاب؟ جرّب فلتر تاني أو البحث اليدوي."
                 return
             }
-            val d = devices[index]
+            val d = shown[index]
             sendPower(d)
-            status.text = "بيجرّب ${index + 1}/${devices.size} — ${d.brand} ${d.model}"
+            status.text = "بيجرّب ${index + 1}/${shown.size} — ${d.brand} ${d.model}"
             index++
-            handler.postDelayed(this, 1500)
+            handler.postDelayed(this, 1200)
         }
     }
 
     private fun prev() {
         stopAll()
         if (index > 0) index--
-        val d = devices.getOrNull(index) ?: return
-        status.text = "${index + 1}/${devices.size} — ${d.brand} ${d.model}"
+        val d = shown.getOrNull(index) ?: return
+        status.text = "${index + 1}/${shown.size} — ${d.brand} ${d.model}"
         sendPower(d)
     }
 
     private fun applyCurrent() {
-        val d = devices.getOrNull(index) ?: devices.getOrNull(index - 1) ?: return
+        val d = shown.getOrNull(index) ?: shown.getOrNull(index - 1) ?: return
         applyDevice(d)
     }
 
@@ -218,15 +258,26 @@ class ReadyCodesActivity : Activity() {
         val ed = prefs.edit()
         var applied = 0
         map.forEach { (k, label) ->
-            val f = d.buttons[k] ?: return@forEach
-            ed.putString(label, "%08X".format(code(d.addr, d.sub, f)))
+            val arr = d.buttons[k] ?: return@forEach
+            if (arr.size < 5) return@forEach
+            ed.putString(label, encode(arr))
             applied++
         }
-        val pf = d.buttons["power"]
-        if (pf != null) ed.putString("last", "%08X".format(code(d.addr, d.sub, pf)))
+        d.buttons["power"]?.let { ed.putString("last", encode(it)) }
         ed.apply()
         status.text = "اتطبّق ${d.brand} ${d.model} — $applied زرار"
         toast("اتحفظ: ${d.brand} ${d.model}")
+    }
+
+    private fun encode(arr: IntArray): String {
+        val freq = arr[0]
+        val sb = StringBuilder()
+        sb.append(freq).append(':')
+        for (i in 1 until arr.size) {
+            if (i > 1) sb.append(',')
+            sb.append(arr[i])
+        }
+        return sb.toString()
     }
 
     private fun clearAll() {
@@ -238,28 +289,21 @@ class ReadyCodesActivity : Activity() {
 
     // ---------- ir ----------
 
-    private fun code(d: Int, s: Int, f: Int): Long =
-        (d.toLong() and 0xFF) or ((s.toLong() and 0xFF) shl 8) or
-        ((f.toLong() and 0xFF) shl 16) or (((f.toLong() xor 0xFF) and 0xFF) shl 24)
-
     private fun sendPower(d: Dev) {
-        val f = d.buttons["power"] ?: return
-        send(code(d.addr, d.sub, f))
+        val arr = d.buttons["power"] ?: return
+        send(arr)
     }
 
-    private fun send(c: Long) {
+    private fun send(arr: IntArray) {
+        if (arr.size < 5) return
         if (!ir.hasIrEmitter()) {
             toast("مفيش IR في الموبايل")
             return
         }
-        val p = mutableListOf(9000, 4500)
-        for (i in 0 until 32) {
-            p.add(560)
-            p.add(if ((c shr i) and 1L == 1L) 1690 else 560)
-        }
-        p.add(560)
+        val freq = arr[0]
+        val pat = IntArray(arr.size - 1) { arr[it + 1] }
         try {
-            ir.transmit(38000, p.toIntArray())
+            ir.transmit(freq, pat)
         } catch (e: Exception) {
             toast("الارسال فشل: ${e.message}")
         }
@@ -272,8 +316,6 @@ class ReadyCodesActivity : Activity() {
     private fun dpSpacer(h: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(h)) }
 
     private fun space(w: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(w), 1) }
-
-    private fun weight() = LinearLayout.LayoutParams(0, dp(46), 1f)
 
     private fun bgDrawable(normal: Int, pressed: Int, radiusDp: Int): StateListDrawable {
         fun one(c: Int) = GradientDrawable().apply {
@@ -292,12 +334,12 @@ class ReadyCodesActivity : Activity() {
             text = label
             isAllCaps = false
             setTextColor(fg)
-            textSize = 12.5f
-            background = bgDrawable(normal, if (normal == btnBg) btnPressed else normal, 13)
+            textSize = 12f
+            background = bgDrawable(normal, if (normal == btnBg) btnPressed else normal, 12)
             stateListAnimator = null
             minHeight = 0
             minWidth = 0
-            setPadding(dp(4), 0, dp(4), 0)
+            setPadding(dp(3), 0, dp(3), 0)
             setOnClickListener { it.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP); onClick() }
             setOnTouchListener { v, e ->
                 when (e.action) {
