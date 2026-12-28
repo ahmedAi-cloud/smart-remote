@@ -125,8 +125,14 @@ class ReadyCodesActivity : Activity() {
         aRow.addView(small("افحص الأوامر", 0xFF4C3A8A.toInt(), Color.WHITE) { scanCommands() }, LinearLayout.LayoutParams(dp(96), dp(44)))
         head.addView(aRow)
         head.addView(dpSpacer(6))
-        head.addView(small("مسح كل الأكواد", 0xFF3A1E22.toInt(), 0xFFFF8A8A.toInt()) { clearAll() },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)))
+        val bRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        bRow.addView(small("أجهزة شبهه", 0xFF1F3A5F.toInt(), 0xFF93C5FD.toInt()) { similarForCurrent() }, LinearLayout.LayoutParams(0, dp(40), 1f))
+        bRow.addView(space(dp(6)))
+        bRow.addView(small("مسح كل الأكواد", 0xFF3A1E22.toInt(), 0xFFFF8A8A.toInt()) { clearAll() }, LinearLayout.LayoutParams(0, dp(40), 1f))
+        head.addView(bRow)
 
         outer.addView(head)
 
@@ -214,7 +220,8 @@ class ReadyCodesActivity : Activity() {
         all.forEach { if (f == "all" || it.cat == f) shown.add(it) }
         adapter.clear()
         shown.forEachIndexed { i, d ->
-            adapter.add("${i + 1}. ${d.brand} — ${d.model}  ·  ${d.buttons.size} زرار")
+            val addrTxt = d.nec?.let { "  ·  0x%02X/0x%02X".format(it[0], it[1]) } ?: ""
+            adapter.add("${i + 1}. ${d.brand} — ${d.model}$addrTxt  ·  ${d.buttons.size} زرار")
         }
         adapter.notifyDataSetChanged()
         index = 0
@@ -325,6 +332,10 @@ class ReadyCodesActivity : Activity() {
             ed.putString(label, encode(arr))
             applied++
         }
+        if (d.nec != null) {
+            ed.putInt("addr", d.nec[0])
+            ed.putInt("sub", d.nec[1])
+        }
         if (powerOverride != null && d.nec != null) {
             val arr = intArrayOf(38000) + necPattern(d.nec[0], d.nec[1], powerOverride).toList().toIntArray()
             ed.putString("POWER", encode(arr))
@@ -336,6 +347,7 @@ class ReadyCodesActivity : Activity() {
         ed.apply()
         status.text = "اتطبّق ${d.brand} ${d.model} — $applied زرار"
         toast("اتحفظ: ${d.brand} ${d.model}")
+        if (powerOverride == null) showSimilar(d)
     }
 
     private fun encode(arr: IntArray): String {
@@ -347,6 +359,62 @@ class ReadyCodesActivity : Activity() {
             sb.append(arr[i])
         }
         return sb.toString()
+    }
+
+    private fun similarForCurrent() {
+        val d = shown.getOrNull(index) ?: shown.getOrNull(index - 1)
+        if (d == null) { toast("اختار جهاز الأول"); return }
+        showSimilar(d)
+    }
+
+    private fun showSimilar(d: Dev) {
+        val addr = d.nec
+        if (addr == null) { toast("الجهاز ده مش NEC — مفيش عنوان للمقارنة"); return }
+        val sims = all.filter { it.nec != null && it.nec!![0] == addr[0] && it.nec!![1] == addr[1] }
+        if (sims.size <= 1) { toast("مفيش أجهزة تانية بنفس العنوان 0x%02X/0x%02X".format(addr[0], addr[1])); return }
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(14), dp(12), dp(14), dp(8))
+        }
+        box.addView(TextView(this).apply {
+            text = "أجهزة بنفس العنوان 0x%02X/0x%02X (${sims.size})".format(addr[0], addr[1])
+            setTextColor(textMain)
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(8))
+        })
+        val dlg = android.app.AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(box) }).create()
+        sims.forEach { cand ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                setPadding(0, dp(3), 0, dp(3))
+            }
+            val name = TextView(this).apply {
+                text = "${cand.brand} — ${cand.model} (${cand.buttons.size})"
+                setTextColor(textMain)
+                textSize = 13f
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(name, LinearLayout.LayoutParams(0, dp(42), 1f))
+            row.addView(small("جرّب الماب كامل", 0xFF17322A.toInt(), 0xFF6EE7B7.toInt()) {
+                applyDevice(cand)
+                dlg.dismiss()
+            }, LinearLayout.LayoutParams(dp(112), dp(42)))
+            box.addView(row)
+        }
+        box.addView(small("قفل", btnBg, textMain) { dlg.dismiss() }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(8) })
+        dlg.setOnShowListener {
+            dlg.window?.setBackgroundDrawable(GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(0xFF1A1D24.toInt())
+                setStroke(dp(1), strokeCol)
+            })
+        }
+        dlg.show()
     }
 
     private fun clearAll() {

@@ -417,12 +417,17 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun necExt(a: Int, s: Int, c: Int): Long =
+        (a.toLong() and 0xFF) or ((s.toLong() and 0xFF) shl 8) or
+        ((c.toLong() and 0xFF) shl 16) or (((c.toLong() xor 0xFF) and 0xFF) shl 24)
+
     private fun nec(a: Int, c: Int): Long =
         a.toLong() or ((a xor 0xFF).toLong() shl 8) or
         (c.toLong() shl 16) or ((c xor 0xFF).toLong() shl 24)
 
     private fun learn(name: String) {
-        var a = 0
+        var a = prefs.getInt("addr", 0)
+        var s = prefs.getInt("sub", a xor 0xFF)
         var c = 0
         var running = false
 
@@ -454,11 +459,11 @@ class MainActivity : Activity() {
         }
 
         fun show() {
-            info.text = "%08X".format(nec(a, c)) + "\n" + "Address %02X   Command %02X".format(a, c)
+            info.text = "%08X".format(necExt(a, s, c)) + "\n" + "Address %02X / %02X   Command %02X".format(a, s, c)
         }
 
         fun sendHere() {
-            send(nec(a, c))
+            send(necExt(a, s, c))
         }
 
         fun step(d: Int) {
@@ -509,7 +514,7 @@ class MainActivity : Activity() {
                 c++
                 show()
                 sendHere()
-                handler.postDelayed(this, 500)
+                handler.postDelayed(this, 600)
             }
         }
 
@@ -547,7 +552,7 @@ class MainActivity : Activity() {
         ))
         box.addView(dpSpacer(6))
         box.addView(line(
-            small("Address +1").apply { setOnClickListener { stop(); a = (a + 1) % 256; c = 0; show(); sendHere() } },
+            small("Address +1").apply { setOnClickListener { stop(); a = (a + 1) % 256; s = a xor 0xFF; c = 0; show(); sendHere() } },
             small("من الأول 00").apply { setOnClickListener { stop(); a = 0; c = 0; show() } },
             small("مسح الكود").apply {
                 setOnClickListener {
@@ -577,7 +582,7 @@ class MainActivity : Activity() {
                 val hex = manual.text.toString().trim()
                 val value = hex.toLongOrNull(16)
                 if (value != null) {
-                    prefs.edit().putString(name, hex).putInt("addr", a).putString("last", "%08X".format(value)).apply()
+                    prefs.edit().putString(name, hex).putInt("addr", a).putInt("sub", s).putString("last", "%08X".format(value)).apply()
                     toast("اتحفظ كود $name")
                 } else {
                     toast("الكود مش صح")
