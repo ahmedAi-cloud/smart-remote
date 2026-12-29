@@ -36,7 +36,7 @@ class ReadyCodesActivity : Activity() {
     private val textMain = 0xFFECEFF4.toInt()
     private val accent = 0xFF2563EB.toInt()
 
-    private class Dev(val brand: String, val model: String, val cat: String, val buttons: MutableMap<String, IntArray>, val nec: IntArray?)
+    private class Dev(val brand: String, val model: String, val cat: String, val buttons: MutableMap<String, IntArray>, val nec: IntArray?, val pinned: Boolean)
 
     private val all = ArrayList<Dev>()
     private val powerOrder = ArrayList<Int>()
@@ -79,7 +79,7 @@ class ReadyCodesActivity : Activity() {
             gravity = Gravity.CENTER
         })
         head.addView(TextView(this).apply {
-            text = "irdb + Flipper-IRDB — ${all.size} جهاز"
+            text = "irdb + Flipper-IRDB + Prifix — ${all.size} جهاز"
             setTextColor(0xFF6B7280.toInt())
             textSize = 11f
             gravity = Gravity.CENTER
@@ -207,7 +207,7 @@ class ReadyCodesActivity : Activity() {
                 }
                 val na = o.optJSONArray("nec")
                 val nec = if (na != null && na.length() == 2) intArrayOf(na.getInt(0), na.getInt(1)) else null
-                all.add(Dev(o.getString("brand"), o.getString("model"), o.getString("cat"), btns, nec))
+                all.add(Dev(o.getString("brand"), o.getString("model"), o.getString("cat"), btns, nec, o.optBoolean("pinned", false)))
             }
         } catch (e: Exception) {
             toast("مشكلة في قراءة الأكواد: ${e.message}")
@@ -222,7 +222,8 @@ class ReadyCodesActivity : Activity() {
         adapter.clear()
         shown.forEachIndexed { i, d ->
             val addrTxt = d.nec?.let { "  ·  0x%02X/0x%02X".format(it[0], it[1]) } ?: ""
-            adapter.add("${i + 1}. ${d.brand} — ${d.model}$addrTxt  ·  ${d.buttons.size} زرار")
+            val star = if (d.pinned) "★ " else ""
+            adapter.add("$star${i + 1}. ${d.brand} — ${d.model}$addrTxt  ·  ${d.buttons.size} زرار")
         }
         adapter.notifyDataSetChanged()
         index = 0
@@ -323,7 +324,11 @@ class ReadyCodesActivity : Activity() {
             "up" to "UP", "down" to "DOWN", "left" to "LEFT", "right" to "RIGHT", "ok" to "OK",
             "menu" to "MENU", "exit" to "EXIT", "info" to "INFO", "back" to "BACK",
             "vol+" to "VOL +", "vol-" to "VOL −", "ch+" to "CH +", "ch-" to "CH −",
-            "red" to "RED", "green" to "GREEN", "yellow" to "YELLOW", "blue" to "BLUE"
+            "red" to "RED", "green" to "GREEN", "yellow" to "YELLOW", "blue" to "BLUE",
+            "recall" to "RECALL", "sat" to "SAT", "epg" to "EPG", "fav" to "FAV",
+            "tv/radio" to "TV/RD", "zoom" to "ZOOM", "audio" to "AUDIO", "sub" to "SUB",
+            "play" to "PLAY", "stop" to "STOP", "pause" to "PAUSE", "rec" to "REC",
+            "rew" to "REW", "fwd" to "FWD", "prev" to "PREV", "next" to "NEXT", "find" to "FIND"
         )
         val ed = prefs.edit()
         var applied = 0
@@ -370,9 +375,16 @@ class ReadyCodesActivity : Activity() {
 
     private fun showSimilar(d: Dev) {
         val addr = d.nec
-        if (addr == null) { toast("الجهاز ده مش NEC — مفيش عنوان للمقارنة"); return }
-        val sims = all.filter { it.nec != null && it.nec!![0] == addr[0] && it.nec!![1] == addr[1] }
-        if (sims.size <= 1) { toast("مفيش أجهزة تانية بنفس العنوان 0x%02X/0x%02X".format(addr[0], addr[1])); return }
+        val sims = LinkedHashSet<Dev>()
+        all.filter { it.pinned && it !== d }.forEach { sims.add(it) }
+        if (addr != null) {
+            all.filter { it.nec != null && it.nec!![0] == addr[0] && it.nec!![1] == addr[1] && it !== d }
+                .forEach { sims.add(it) }
+        }
+        if (sims.isEmpty()) {
+            toast("مفيش أجهزة تانية بنفس العنوان")
+            return
+        }
 
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -380,7 +392,7 @@ class ReadyCodesActivity : Activity() {
             setPadding(dp(14), dp(12), dp(14), dp(8))
         }
         box.addView(TextView(this).apply {
-            text = "أجهزة بنفس العنوان 0x%02X/0x%02X (${sims.size})".format(addr[0], addr[1])
+            text = "أجهزة شبهه (${sims.size})"
             setTextColor(textMain)
             textSize = 15f
             gravity = Gravity.CENTER
@@ -393,8 +405,9 @@ class ReadyCodesActivity : Activity() {
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
                 setPadding(0, dp(3), 0, dp(3))
             }
+            val addrTxt = cand.nec?.let { " 0x%02X".format(it[0]) } ?: ""
             val name = TextView(this).apply {
-                text = "${cand.brand} — ${cand.model} (${cand.buttons.size})"
+                text = (if (cand.pinned) "★ " else "") + "${cand.brand} — ${cand.model}$addrTxt (${cand.buttons.size})"
                 setTextColor(textMain)
                 textSize = 13f
                 gravity = Gravity.CENTER_VERTICAL
